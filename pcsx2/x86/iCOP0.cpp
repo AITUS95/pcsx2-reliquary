@@ -140,7 +140,7 @@ void recMFC0()
 		xMOV(ptr64[&cpuRegs.cycle], rcx); // update cycles
 		xMOV(rax, rcx);
 		xSUB(rax, ptr[&cpuRegs.lastCOP0Cycle]);
-		xADD(ptr[&cpuRegs.CP0.n.Count], rax);
+		xADD(ptr32[&cpuRegs.CP0.n.Count], eax);
 		xMOV(ptr[&cpuRegs.lastCOP0Cycle], rcx);
 
 		if (!_Rt_)
@@ -301,7 +301,8 @@ void recMTC0()
 					xADD(rax, scaleblockcycles_clear());
 					xMOV(ptr64[&cpuRegs.cycle], rax); // update cycles
 					xFastCall((void*)COP0_UpdatePCCR);
-					_eeMoveGPRtoM((uptr)&cpuRegs.PERF.n.pccr, _Rt_);
+					_eeMoveGPRtoR(eax, _Rt_, false);
+					xMOV(ptr32[&cpuRegs.PERF.n.pccr], eax);
 					xFastCall((void*)COP0_DiagnosticPCCR);
 				}
 				else if (0 == (_Imm_ & 2)) // MTPC 0, only LSB of register matters

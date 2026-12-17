@@ -943,7 +943,7 @@ mVUop(mVU_DIV)
 		}
 
 		xmm Ft;
-		if (_Ftf_) Ft = mVU.regAlloc->allocReg(_Ft_, 0, (1 << (3 - _Ftf_)));
+		if (_Ftf_ || clampE) Ft = mVU.regAlloc->allocReg(_Ft_, 0, (1 << (3 - _Ftf_)));
 		else       Ft = mVU.regAlloc->allocReg(_Ft_);
 		const xmm& Fs = mVU.regAlloc->allocReg(_Fs_, 0, (1 << (3 - _Fsf_)));
 		const xmm& t1 = mVU.regAlloc->allocReg();
@@ -1054,7 +1054,7 @@ mVUop(mVU_RSQRT)
 				xMOV(ptr32[&mVU.divFlag], divI); // Set invalid flag (0/0)
 				xForwardJump8 cjmp;
 			bjmp.SetTarget();
-				xMOV(ptr32[&mVU.divFlag], divD); // Zero divide flag (only when not 0/0)
+				xOR(ptr32[&mVU.divFlag], divD); // Zero divide flag (only when not 0/0)
 			cjmp.SetTarget();
 
 			xAND.PS(Fs, ptr128[mVUglob.signbit]);
@@ -1998,13 +1998,11 @@ mVUop(mVU_MFIR)
 		const xmm& Ft = mVU.regAlloc->allocReg(-1, _Ft_, _X_Y_Z_W);
 		if (_Is_ != 0)
 		{
-			const xRegister32& regS = mVU.regAlloc->allocGPR(_Is_, -1);
-			xMOVSX(xRegister32(regS), xRegister16(regS));
+			mVU.regAlloc->moveVIToGPR(gprT1, _Is_, true); 
 			// TODO: Broadcast instead
-			xMOVDZX(Ft, regS);
+			xMOVDZX(Ft, gprT1);
 			if (!_XYZW_SS)
 				mVUunpack_xyzw(Ft, Ft, 0);
-			mVU.regAlloc->clearNeeded(regS);
 		}
 		else
 		{
@@ -2997,8 +2995,8 @@ mVUop(mVU_XGKICK)
 			xMOV(ptr32[&VU1.xgkickcyclecount], 0);
 			xMOV(gprT2, ptr32[&mVU.totalCycles]);
 			xSUB(gprT2, ptr32[&mVU.cycles]);
-			xADD(gprT2, ptr64[&VU1.cycle]);
-			xMOV(ptr32[&VU1.xgkicklastcycle], gprT2);
+			xADD(gprT2q, ptr64[&VU1.cycle]);
+			xMOV(ptr64[&VU1.xgkicklastcycle], gprT2q);
 			xMOV(gprT1, regS);
 			xAND(gprT1, 0x3FF);
 			xSHL(gprT1, 4);

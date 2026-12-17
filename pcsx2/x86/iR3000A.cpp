@@ -360,7 +360,7 @@ void _psxDeleteReg(int reg, int flush)
 	_deletePSXtoX86reg(reg, flush ? DELETE_REG_FREE : DELETE_REG_FREE_NO_WRITEBACK);
 }
 
-void _psxMoveGPRtoR(const xRegister32& to, int fromgpr)
+void _psxMoveGPRtoR(const xRegister32& to, int fromgpr, bool allow_preload)
 {
 	if (PSX_IS_CONST1(fromgpr))
 	{
@@ -368,7 +368,16 @@ void _psxMoveGPRtoR(const xRegister32& to, int fromgpr)
 	}
 	else
 	{
-		const int reg = EEINST_USEDTEST(fromgpr) ? _allocX86reg(X86TYPE_PSX, fromgpr, MODE_READ) : _checkX86reg(X86TYPE_PSX, fromgpr, MODE_READ);
+		int reg = _checkX86reg(X86TYPE_PSX, fromgpr, MODE_READ);
+
+		if (allow_preload && reg < 0)
+		{
+			if (EEINST_USEDTEST(fromgpr))
+			{
+				reg = _allocX86reg(X86TYPE_PSX, fromgpr, MODE_READ);
+			}
+		}
+
 		if (reg >= 0)
 			xMOV(to, xRegister32(reg));
 		else
@@ -543,7 +552,7 @@ bool psxTrySwapDelaySlot(u32 rs, u32 rt, u32 rd)
 				case 42: // SLT
 				case 43: // SLTU
 				{
-					if ((rs != 0 && rs == opcode_rd) || (rt != 0 && rt == opcode_rd) || (rd != 0 && (rd == opcode_rs || rd == opcode_rt)))
+					if ((rs != 0 && rs == opcode_rd) || (rt != 0 && rt == opcode_rd) || (rd != 0 && (rd == opcode_rs || rd == opcode_rt || rd == opcode_rd)))
 						goto is_unsafe;
 				}
 				break;
@@ -571,7 +580,7 @@ bool psxTrySwapDelaySlot(u32 rs, u32 rt, u32 rd)
 				case 0: // MFC0
 				case 2: // CFC0
 				{
-					if ((rs != 0 && rs == opcode_rt) || (rt != 0 && rt == opcode_rt) || (rd != 0 && rd == opcode_rt))
+					if ((rs != 0 && rs == opcode_rt) || (rt != 0 && rt == opcode_rt) || (rd != 0 && (rd == opcode_rt || rd == opcode_rd)))
 						goto is_unsafe;
 				}
 				break;
@@ -653,11 +662,11 @@ void psxRecompileCodeConst0(R3000AFNPTR constcode, R3000AFNPTR_INFO constscode, 
 	const bool t_is_used = EEINST_USEDTEST(_Rt_);
 
 	if (!s_is_const)
-		_addNeededGPRtoX86reg(_Rs_);
+		_addNeededPSXtoX86reg(_Rs_);
 	if (!t_is_const)
-		_addNeededGPRtoX86reg(_Rt_);
+		_addNeededPSXtoX86reg(_Rt_);
 	if (!d_is_const)
-		_addNeededGPRtoX86reg(_Rd_);
+		_addNeededPSXtoX86reg(_Rd_);
 
 	u32 info = 0;
 	int regs = _checkX86reg(X86TYPE_PSX, _Rs_, MODE_READ);
@@ -1397,7 +1406,7 @@ static void psxRecMemcheck(u32 op, u32 bits, bool store)
 	_psxFlushCall(FLUSH_EVERYTHING | FLUSH_PC);
 
 	// compute accessed address
-	_psxMoveGPRtoR(ecx, (op >> 21) & 0x1F);
+	_psxMoveGPRtoR(ecx, (op >> 21) & 0x1F, false);
 	if ((s16)op != 0)
 		xADD(ecx, (s16)op);
 

@@ -1127,10 +1127,10 @@ void EmuThread::updatePerformanceMetrics(bool force)
 		if (limiter_mode != m_last_limiter_mode || force)
 		{
 			QMetaObject::invokeMethod(g_main_window, [limiter_mode]() { g_main_window->getStatusSpeedWidget()->setIcon(QIcon::fromTheme(
-																			limiter_mode == LimiterModeType::Turbo     ? QStringLiteral("fast-forward-line") :
+																			limiter_mode == LimiterModeType::Turbo     ? QStringLiteral("fast-forward-fill") :
 																			limiter_mode == LimiterModeType::Slomo     ? QStringLiteral("slow-mo") :
-																			limiter_mode == LimiterModeType::Unlimited ? QStringLiteral("speed-line") :
-																														 QStringLiteral("dashboard-line"))); }, Qt::QueuedConnection);
+																			limiter_mode == LimiterModeType::Unlimited ? QStringLiteral("speed-line-fill") :
+																														 QStringLiteral("dashboard-fill"))); }, Qt::QueuedConnection);
 			m_last_limiter_mode = limiter_mode;
 		}
 	}
@@ -1296,6 +1296,11 @@ void Host::CancelGameListRefresh()
 void Host::OnGameListFavoriteChanged(const std::string& path)
 {
 	QtHost::RunOnUIThread([path]() { g_main_window->refreshGameListFavorite(path); });
+}
+
+void Host::OnGameSettingsChanged(const std::string& path)
+{
+	QtHost::RunOnUIThread([path]() { g_main_window->refreshGameSettingsIndicators(path); });
 }
 
 void Host::RequestExitApplication(bool allow_confirm)
@@ -1470,8 +1475,11 @@ void Host::SetDefaultUISettings(SettingsInterface& si)
 	si.SetBoolValue("UI", "RenderToSeparateWindow", false);
 	si.SetBoolValue("UI", "HideMainWindowWhenRunning", false);
 	si.SetBoolValue("UI", "DisableWindowResize", false);
+	si.SetBoolValue("UI", "AllowMouseWheelChanges", QtUtils::DEFAULT_ALLOW_WHEEL);
 	si.SetBoolValue("UI", "PreferEnglishGameList", false);
 	si.SetStringValue("UI", "Theme", QtHost::GetDefaultThemeName());
+	si.SetBoolValue("UI", "ShowFavoriteIcons", true);
+	si.SetBoolValue("UI", "ShowCustomSettingsIcons", true);
 }
 
 void QtHost::SaveSettings()
@@ -1600,6 +1608,17 @@ bool QtHost::SaveGameSettings(SettingsInterface* sif, bool delete_if_empty)
 	INISettingsInterface* ini = static_cast<INISettingsInterface*>(sif);
 	Error error;
 
+	// clean unused sections, stops the file being bloated
+	sif->RemoveEmptySections();
+
+	if (!sif->Save(&error))
+	{
+		Host::ReportErrorAsync(
+			TRANSLATE_SV("QtHost", "Error"),
+			fmt::format(TRANSLATE_FS("QtHost", "An error occurred while saving game settings:\n{}"), error.GetDescription()));
+		return false;
+	}
+
 	// if there's no keys, just toss the whole thing out
 	if (delete_if_empty && ini->IsEmpty())
 	{
@@ -1613,20 +1632,9 @@ bool QtHost::SaveGameSettings(SettingsInterface* sif, bool delete_if_empty)
 					error.GetDescription()));
 			return false;
 		}
-
-		return true;
 	}
-
-	// clean unused sections, stops the file being bloated
-	sif->RemoveEmptySections();
-
-	if (!sif->Save(&error))
-	{
-		Host::ReportErrorAsync(
-			TRANSLATE_SV("QtHost", "Error"),
-			fmt::format(TRANSLATE_FS("QtHost", "An error occurred while saving game settings:\n{}"), error.GetDescription()));
-		return false;
-	}
+	const std::string path = SettingsWindow::getActiveGameSettingsEntryPath();
+	GameList::SetCustomSettingsForPath(path, !ini->IsEmpty());
 
 	return true;
 }

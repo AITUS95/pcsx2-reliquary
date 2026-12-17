@@ -31,6 +31,9 @@
 #include <QtGui/QWheelEvent>
 #include <QtWidgets/QApplication>
 #include <QtWidgets/QFileDialog>
+#include <QtWidgets/QGraphicsDropShadowEffect>
+#include <QtWidgets/QGraphicsPixmapItem>
+#include <QtWidgets/QGraphicsScene>
 #include <QtWidgets/QHeaderView>
 #include <QtWidgets/QMenu>
 #include <QtWidgets/QScrollBar>
@@ -245,15 +248,46 @@ namespace
 		}
 	};
 
-	class FavoriteCoverDelegate final : public QStyledItemDelegate
+	class CoverDecorationsDelegate final : public QStyledItemDelegate
 	{
+		QPixmap createShadowedDecor(const QPixmap& src, float radius_scale, float offset_scale) const
+		{
+			const double dpr = src.devicePixelRatio();
+			const double radius = src.width() * radius_scale;
+			const double offset = src.width() / dpr * offset_scale;
+			const QSize new_size(
+				(src.width() / dpr + 2 * radius + offset) * dpr,
+				(src.height() / dpr + 2 * radius + offset) * dpr);
+
+			QGraphicsScene scene;
+			QGraphicsPixmapItem* item = scene.addPixmap(src);
+			QGraphicsDropShadowEffect shadow;
+			shadow.setBlurRadius(radius);
+			shadow.setOffset(offset);
+			shadow.setColor(Qt::black);
+			item->setGraphicsEffect(&shadow);
+
+			QPixmap new_pixmap(new_size);
+			new_pixmap.setDevicePixelRatio(dpr);
+			new_pixmap.fill(Qt::transparent);
+
+			QPainter painter(&new_pixmap);
+			scene.render(&painter, QRectF(0, 0, new_size.width(), new_size.height()),
+				QRectF(0, 0, new_size.width(), new_size.height()));
+			painter.end();
+
+			return new_pixmap;
+		}
+
 	public:
 		using QStyledItemDelegate::QStyledItemDelegate;
 
 		void paint(QPainter* painter, const QStyleOptionViewItem& option, const QModelIndex& index) const override
 		{
 			QStyledItemDelegate::paint(painter, option, index);
-			if (!index.data(GameListModel::FavoriteRole).toBool())
+			const bool favorite = index.data(GameListModel::FavoriteIconRole).toBool();
+			const bool custom_settings = index.data(GameListModel::CustomSettingsIconRole).toBool();
+			if (!favorite && !custom_settings)
 				return;
 
 			QStyleOptionViewItem view_option(option);
@@ -266,13 +300,39 @@ namespace
 
 			const QRect cover_rect = QStyle::alignedRect(option.direction, option.decorationAlignment,
 				cover.deviceIndependentSize().toSize(), decoration_rect);
-			const int star_size = std::clamp(qRound(static_cast<qreal>(cover_rect.width()) * 0.12), 9, 42);
-			const int margin = std::max(3, star_size / 3);
+			const int icon_size = std::clamp(qRound(static_cast<qreal>(cover_rect.width()) * 0.12), 9, 42);
+			const int margin = std::max(3, icon_size / 3);
 			painter->save();
-			const QRect star_rect(cover_rect.right() - star_size - margin, cover_rect.top() + margin, star_size, star_size);
-			static const QIcon star_icon(QStringLiteral("%1/icons/star.svg").arg(QtHost::GetResourcesBasePath()));
-			const QPixmap star_pixmap = star_icon.pixmap(QSize(star_size, star_size), option.widget ? option.widget->devicePixelRatio() : 1.0);
-			painter->drawPixmap(star_rect.topLeft(), star_pixmap);
+			if (favorite)
+			{
+				const QRect star_rect(cover_rect.right() - icon_size - margin, cover_rect.top() + margin, icon_size, icon_size);
+				QPixmap star_shadowed;
+				const QString favorite_key = QString::fromStdString(
+					fmt::format("CoverDecor-star-{}-{}", icon_size, option.widget ? option.widget->devicePixelRatio() : 1.0));
+				if (!QPixmapCache::find(favorite_key, &star_shadowed))
+				{
+					static const QIcon star_icon(QStringLiteral("%1/icons/star.svg").arg(QtHost::GetResourcesBasePath()));
+					const QPixmap star_pixmap = star_icon.pixmap(QSize(icon_size, icon_size), option.widget ? option.widget->devicePixelRatio() : 1.0);
+					star_shadowed = createShadowedDecor(star_pixmap, 0.3f, 0.15f);
+					QPixmapCache::insert(favorite_key, star_shadowed);
+				}
+				painter->drawPixmap(star_rect.topLeft(), star_shadowed);
+			}
+			if (custom_settings)
+			{
+				const QRect gear_rect(cover_rect.left() + margin, cover_rect.top() + margin, icon_size, icon_size);
+				QPixmap gear_shadowed;
+				const QString custom_settings_key = QString::fromStdString(
+					fmt::format("CoverDecor-gear-{}-{}", icon_size, option.widget ? option.widget->devicePixelRatio() : 1.0));
+				if (!QPixmapCache::find(custom_settings_key, &gear_shadowed))
+				{
+					static const QIcon gear_icon(QStringLiteral("%1/icons/gear.svg").arg(QtHost::GetResourcesBasePath()));
+					const QPixmap gear_pixmap = gear_icon.pixmap(QSize(icon_size, icon_size), option.widget ? option.widget->devicePixelRatio() : 1.0);
+					gear_shadowed = createShadowedDecor(gear_pixmap, 0.3f, 0.15f);
+					QPixmapCache::insert(custom_settings_key, gear_shadowed);
+				}
+				painter->drawPixmap(gear_rect.topLeft(), gear_shadowed);
+			}
 			painter->restore();
 		}
 	};
@@ -409,7 +469,7 @@ void GameListWidget::initialize()
 	m_list_view = new GameListGridListView(m_ui.stack);
 	m_list_view->setModel(m_sort_model);
 	m_list_view->setModelColumn(GameListModel::Column_Cover);
-	m_list_view->setItemDelegate(new FavoriteCoverDelegate(m_list_view));
+	m_list_view->setItemDelegate(new CoverDecorationsDelegate(m_list_view));
 	m_list_view->setSelectionMode(QAbstractItemView::SingleSelection);
 	m_list_view->setViewMode(QListView::IconMode);
 	m_list_view->setResizeMode(QListView::Adjust);
@@ -702,7 +762,7 @@ void GameListWidget::onTableViewItemActivated(const QModelIndex& index)
 
 void GameListWidget::onTableViewContextMenuRequested(const QPoint& point)
 {
-	emit entryContextMenuRequested(m_table_view->mapToGlobal(point));
+	emit entryContextMenuRequested(m_table_view->viewport()->mapToGlobal(point));
 }
 
 void GameListWidget::onListViewItemActivated(const QModelIndex& index)
@@ -716,7 +776,7 @@ void GameListWidget::onListViewItemActivated(const QModelIndex& index)
 
 void GameListWidget::onListViewContextMenuRequested(const QPoint& point)
 {
-	emit entryContextMenuRequested(m_list_view->mapToGlobal(point));
+	emit entryContextMenuRequested(m_list_view->viewport()->mapToGlobal(point));
 }
 
 void GameListWidget::onTableViewHeaderContextMenuRequested(const QPoint& point)
