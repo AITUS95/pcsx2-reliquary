@@ -244,6 +244,12 @@ void MainWindow::setupAdditionalUi()
 	m_game_list_widget->initialize();
 	m_ui.actionGridViewShowTitles->setChecked(m_game_list_widget->getShowGridCoverTitles());
 	m_ui.actionGridViewShowFullTitles->setChecked(m_game_list_widget->getShowGridFullCoverTitles());
+
+	const bool show_favorite_icons = Host::GetBaseBoolSettingValue("UI", "ShowFavoriteIcons", true);
+	const bool show_custom_settings_icons = Host::GetBaseBoolSettingValue("UI", "ShowCustomSettingsIcons", true);
+	m_ui.actionShowFavoriteIcons->setChecked(show_favorite_icons);
+	m_ui.actionShowCustomSettingsIcons->setChecked(show_custom_settings_icons);
+
 	m_ui.mainContainer->addWidget(m_game_list_widget);
 
 	rebuildToolbar();
@@ -322,7 +328,7 @@ void MainWindow::setupStatusBarWidgets()
 	m_status_volume_widget->setContentsMargins(10, 0, 10, 0);
 	m_status_volume_widget->setAutoRaise(true);
 	m_status_volume_widget->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
-	m_status_volume_widget->setIcon(QIcon::fromTheme(QStringLiteral("volume-up-line")));
+	m_status_volume_widget->setIcon(QIcon::fromTheme(QStringLiteral("volume-up-fill")));
 	m_status_volume_widget->setPopupMode(QToolButton::InstantPopup);
 	m_status_volume_widget->setFixedHeight(20);
 
@@ -345,7 +351,7 @@ void MainWindow::setupStatusBarWidgets()
 	});
 
 	m_status_volume_toggle_mute_action = new QAction(tr("Toggle Mute"), m_status_volume_menu);
-	m_status_volume_toggle_mute_action->setIcon(QIcon::fromTheme(QStringLiteral("volume-mute-line")));
+	m_status_volume_toggle_mute_action->setIcon(QIcon::fromTheme(QStringLiteral("volume-mute-fill")));
 
 	connect(m_status_volume_toggle_mute_action, &QAction::triggered, this, [this]() {
 		m_status_volume_slider_applied = true;
@@ -564,6 +570,8 @@ void MainWindow::connectSignals()
 	connect(m_ui.actionOpenDataDirectory, &QAction::triggered, this, &MainWindow::onToolsOpenDataDirectoryTriggered);
 	connect(m_ui.actionCoverDownloader, &QAction::triggered, this, &MainWindow::onToolsCoverDownloaderTriggered);
 	connect(m_ui.actionControllerTester, &QAction::triggered, this, &MainWindow::onToolsControllerTesterTriggered);
+	connect(m_ui.actionShowFavoriteIcons, &QAction::triggered, this, &MainWindow::onShowFavoriteIconsTriggered);
+	connect(m_ui.actionShowCustomSettingsIcons, &QAction::triggered, this, &MainWindow::onShowCustomSettingsIconsTriggered);
 	connect(m_ui.actionGridViewShowTitles, &QAction::triggered, m_game_list_widget, &GameListWidget::setShowCoverTitles);
 	connect(m_ui.actionGridViewShowFullTitles, &QAction::triggered, m_game_list_widget, &GameListWidget::setShowFullCoverTitles);
 	connect(m_ui.actionGridViewZoomIn, &QAction::triggered, m_game_list_widget, [this]() {
@@ -1245,8 +1253,8 @@ void MainWindow::setStatusVolumeText(const QString& text, int volume, bool muted
 	if (muted != m_status_volume_muted)
 	{
 		m_status_volume_muted = muted;
-		m_status_volume_widget->setIcon(QIcon::fromTheme(muted ? QStringLiteral("volume-mute-line") : QStringLiteral("volume-up-line")));
-		m_status_volume_toggle_mute_action->setIcon(QIcon::fromTheme(muted ? QStringLiteral("volume-up-line") : QStringLiteral("volume-mute-line")));
+		m_status_volume_widget->setIcon(QIcon::fromTheme(muted ? QStringLiteral("volume-mute-fill") : QStringLiteral("volume-up-fill")));
+		m_status_volume_toggle_mute_action->setIcon(QIcon::fromTheme(muted ? QStringLiteral("volume-up-fill") : QStringLiteral("volume-mute-fill")));
 	}
 
 	if (!muted && !m_status_volume_slider->isSliderDown())
@@ -1503,9 +1511,15 @@ void MainWindow::refreshGameList(bool invalidate_cache, bool popup_on_error)
 
 void MainWindow::refreshGameListFavorite(const std::string& path)
 {
-	m_game_list_widget->getModel()->refreshFavorite(path);
+	m_game_list_widget->getModel()->refreshDecorations(path);
 	if (MTGS::IsOpen())
 		Host::RunOnGSThread(&FullscreenUI::GameListFavoriteChanged);
+}
+
+void MainWindow::refreshGameSettingsIndicators(const std::string& path)
+{
+	m_game_list_widget->getModel()->refreshDecorations(path);
+	updateGameDependentActions();
 }
 
 void MainWindow::cancelGameListRefresh()
@@ -1822,6 +1836,7 @@ void MainWindow::onGameListEntryContextMenuRequested(const QPoint& point)
 	if (entry.has_value())
 	{
 		const bool is_favorite = entry->is_favorite;
+
 		QAction* action = menu.addAction(tr("Properties..."));
 		action->setEnabled(!entry->serial.empty() || entry->type == GameList::EntryType::ELF);
 		if (action->isEnabled())
@@ -1880,7 +1895,6 @@ void MainWindow::onGameListEntryContextMenuRequested(const QPoint& point)
 		{
 			action = menu.addAction(tr("Default Boot"));
 			connect(action, &QAction::triggered, [this, entry]() { startGameListEntry(*entry); });
-
 			// Make bold to indicate it's the default choice when double-clicking
 			if (!VMManager::HasSaveStateInSlot(entry->serial.c_str(), entry->crc, -1))
 				QtUtils::MarkActionAsDefault(action);
@@ -2012,6 +2026,15 @@ void MainWindow::onFullscreenUIStateChange(bool running)
 {
 	m_ui.actionStartFullscreenUI->setText(running ? tr("Stop Big Picture Mode") : tr("Start Big Picture &Mode"));
 	m_ui.actionToolbarStartFullscreenUI->setText(running ? tr("Exit Big Picture", "In Toolbar") : tr("Big Picture", "In Toolbar"));
+
+	const bool show_favorite_icons = Host::GetBaseBoolSettingValue("UI", "ShowFavoriteIcons", true);
+	const bool show_custom_settings_icons = Host::GetBaseBoolSettingValue("UI", "ShowCustomSettingsIcons", true);
+	const bool favorite_icons_changed = m_ui.actionShowFavoriteIcons->isChecked() != show_favorite_icons;
+	const bool custom_settings_icons_changed = m_ui.actionShowCustomSettingsIcons->isChecked() != show_custom_settings_icons;
+	m_ui.actionShowFavoriteIcons->setChecked(show_favorite_icons);
+	m_ui.actionShowCustomSettingsIcons->setChecked(show_custom_settings_icons);
+	if (favorite_icons_changed || custom_settings_icons_changed)
+		m_game_list_widget->getModel()->refresh();
 }
 
 void MainWindow::onViewToolbarActionToggled(bool checked)
@@ -2252,6 +2275,22 @@ void MainWindow::onToolsControllerTesterTriggered()
 	}
 
 	startFile(QString::fromStdString(path));
+}
+
+void MainWindow::onShowFavoriteIconsTriggered(bool enabled)
+{
+	Host::SetBaseBoolSettingValue("UI", "ShowFavoriteIcons", enabled);
+	Host::CommitBaseSettingChanges();
+	m_game_list_widget->getModel()->refresh();
+	Host::RunOnGSThread([] { FullscreenUI::AppearanceSettingsChanged(); });
+}
+
+void MainWindow::onShowCustomSettingsIconsTriggered(bool enabled)
+{
+	Host::SetBaseBoolSettingValue("UI", "ShowCustomSettingsIcons", enabled);
+	Host::CommitBaseSettingChanges();
+	m_game_list_widget->getModel()->refresh();
+	Host::RunOnGSThread([] { FullscreenUI::AppearanceSettingsChanged(); });
 }
 
 #if !defined(__APPLE__)
@@ -3317,7 +3356,7 @@ SettingsWindow* MainWindow::getSettingsWindow()
 		connect(m_settings_window->getInterfaceSettingsWidget(), &InterfaceSettingsWidget::backgroundChanged, m_game_list_widget, [this] { m_game_list_widget->setCustomBackground(); });
 		connect(m_settings_window->getInterfaceSettingsWidget(), &InterfaceSettingsWidget::preferEnglishGameListChanged, this, [] {
 			g_main_window->m_game_list_widget->refreshGridCovers();
-			Host::RunOnGSThread([] { FullscreenUI::PreferEnglishGameListChanged(); });
+			Host::RunOnGSThread([] { FullscreenUI::AppearanceSettingsChanged(); });
 		});
 	}
 

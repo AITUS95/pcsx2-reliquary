@@ -215,20 +215,6 @@ int GameListModel::columnCount(const QModelIndex& parent) const
 	return parent.isValid() ? 0 : Column_Count;
 }
 
-QString GameListModel::formatTimespan(const time_t timespan)
-{
-	// Avoid an extra string conversion over calling QString::fromStdString(GameList::FormatTimespan).
-	const u32 hours = static_cast<u32>(timespan / 3600);
-	if (hours > 0)
-		return qApp->translate("GameList", "%n hours", "", hours);
-
-	const u32 minutes = static_cast<u32>((timespan % 3600) / 60);
-	if (minutes > 0)
-		return qApp->translate("GameList", "%n minutes", "", minutes);
-	else
-		return qApp->translate("GameList", "%n seconds", "", static_cast<u32>((timespan % 3600) % 60));
-}
-
 QVariant GameListModel::data(const QModelIndex& index, const int role) const
 {
 	if (!index.isValid())
@@ -244,6 +230,10 @@ QVariant GameListModel::data(const QModelIndex& index, const int role) const
 		return QVariant();
 	if (role == FavoriteRole)
 		return ge->is_favorite;
+	if (role == FavoriteIconRole)
+		return m_show_favorite_icons && ge->is_favorite;
+	if (role == CustomSettingsIconRole)
+		return m_show_custom_settings_icons && ge->has_custom_settings;
 
 	// See: https://doc.qt.io/qt-6/qt.html#ItemDataRole-enum
 	switch (role)
@@ -265,7 +255,7 @@ QVariant GameListModel::data(const QModelIndex& index, const int role) const
 					return QString::fromStdString(fmt::format("{:08X}", ge->crc));
 
 				case Column_TimePlayed:
-					return ge->total_played_time ? formatTimespan(ge->total_played_time) : QVariant();
+					return QString::fromStdString(GameList::FormatTimespan(ge->total_played_time));
 
 				case Column_LastPlayed:
 					return QString::fromStdString(GameList::FormatTimestamp(ge->last_played_time));
@@ -286,8 +276,20 @@ QVariant GameListModel::data(const QModelIndex& index, const int role) const
 			switch (index.column())
 			{
 				case Column_Title:
-					if (ge->is_favorite)
-						return m_favorite_pixmap;
+					if (m_show_favorite_icons || m_show_custom_settings_icons)
+					{
+						constexpr int icon_size = 20;
+						const int icon_count = (m_show_favorite_icons ? 1 : 0) + (m_show_custom_settings_icons ? 1 : 0);
+						QPixmap title_decor = QPixmap(icon_size * icon_count, icon_size);
+						title_decor.fill(Qt::transparent);
+						QPainter painter(&title_decor);
+						if (m_show_favorite_icons && ge->is_favorite)
+							painter.drawPixmap(0, 0, m_favorite_pixmap);
+						if (m_show_custom_settings_icons && ge->has_custom_settings)
+							painter.drawPixmap(m_show_favorite_icons ? icon_size : 0, 0, m_custom_settings_pixmap);
+						painter.end();
+						return title_decor;
+					}
 					return QVariant();
 
 				case Column_Type:
@@ -375,7 +377,7 @@ void GameListModel::refresh()
 	endResetModel();
 }
 
-void GameListModel::refreshFavorite(const std::string& path)
+void GameListModel::refreshDecorations(const std::string& path)
 {
 	const auto lock = GameList::GetLock();
 	const u32 count = GameList::GetEntryCount();
@@ -511,6 +513,8 @@ bool GameListModel::lessThan(const QModelIndex& left_index, const QModelIndex& r
 void GameListModel::loadSettings()
 {
 	m_prefer_english_titles = Host::GetBaseBoolSettingValue("UI", "PreferEnglishGameList", false);
+	m_show_favorite_icons = Host::GetBaseBoolSettingValue("UI", "ShowFavoriteIcons", true);
+	m_show_custom_settings_icons = Host::GetBaseBoolSettingValue("UI", "ShowCustomSettingsIcons", true);
 }
 
 QIcon GameListModel::getIconForType(const GameList::EntryType type)
@@ -521,11 +525,11 @@ QIcon GameListModel::getIconForType(const GameList::EntryType type)
 		case GameList::EntryType::PS1Disc:
 		case GameList::EntryType::DVDVideo:
 		case GameList::EntryType::AudioCD:
-			return QIcon::fromTheme("disc-2-line");
+			return QIcon::fromTheme("disc-fill");
 
 		case GameList::EntryType::ELF:
 		default:
-			return QIcon::fromTheme("file-settings-line");
+			return QIcon::fromTheme("file-settings-fill");
 	}
 }
 
@@ -550,6 +554,7 @@ void GameListModel::loadCommonImages()
 
 	const QString base_path(QtHost::GetResourcesBasePath());
 	m_favorite_pixmap = QIcon(QStringLiteral("%1/icons/star.svg").arg(base_path)).pixmap(QSize(20, 20), m_dpr);
+	m_custom_settings_pixmap = QIcon(QStringLiteral("%1/icons/gear.svg").arg(base_path)).pixmap(QSize(20, 20), m_dpr);
 
 	for (u32 rating = 1; rating < GameList::CompatibilityRatingCount; rating++)
 		m_compatibility_pixmaps[rating] = QIcon((QStringLiteral("%1/icons/star-%2.svg").arg(base_path).arg(rating - 1))).pixmap(QSize(88, 16), m_dpr);

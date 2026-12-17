@@ -76,7 +76,7 @@ enum x86type : u8
 {
 	X86TYPE_TEMP = 0,
 	X86TYPE_GPR = 1,
-	X86TYPE_FPRC = 2,
+	X86TYPE_FCR31 = 2,
 	X86TYPE_VIREG = 3,
 	X86TYPE_PCWRITEBACK = 4,
 	X86TYPE_PSX = 5,
@@ -288,7 +288,7 @@ static __fi bool FPUINST_LIVETEST(u32 reg)
 /// Returns true if the register can be renamed into another.
 static __fi bool FPUINST_RENAMETEST(u32 reg)
 {
-	return (!EEINST_USEDTEST(reg) || !EEINST_LIVETEST(reg));
+	return (!FPUINST_USEDTEST(reg) || !FPUINST_LIVETEST(reg));
 }
 
 extern _xmmregs xmmregs[iREGCNT_XMM], s_saveXMMregs[iREGCNT_XMM];

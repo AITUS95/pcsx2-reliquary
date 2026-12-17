@@ -29,7 +29,7 @@
         <item>
          <widget class="QToolButton" name="bindings">
           <property name="text"><string>Bindings</string></property>
-          <property name="icon"><iconset theme="controller-line"/></property>
+          <property name="icon"><iconset theme="controller-fill"/></property>
           <property name="checkable"><bool>true</bool></property>
           <property name="toolButtonStyle"><enum>Qt::ToolButtonStyle::ToolButtonTextBesideIcon</enum></property>
           <property name="autoRaise"><bool>true</bool></property>
@@ -53,7 +53,7 @@
         <item>
          <widget class="QToolButton" name="automaticBinding">
           <property name="text"><string>Automatic Mapping</string></property>
-          <property name="icon"><iconset theme="controller-line"/></property>
+          <property name="icon"><iconset theme="controller-fill"/></property>
           <property name="toolButtonStyle"><enum>Qt::ToolButtonStyle::ToolButtonTextBesideIcon</enum></property>
          </widget>
         </item>
